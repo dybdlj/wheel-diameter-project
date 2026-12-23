@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>地铁车辆车轮轮径演化规律分析与趋势预测软件设计 · 黄柯景</title>
+  <meta name="author" content="黄柯景">
+  <meta name="description" content="北京交通大学本科毕业设计。基于北京地铁19号线的车轮检测记录，研究轮径随走行里程的演化规律，展示 CNN-LSTM 与 DSC-Transformer 的预测方法及软件。">
+  <link rel="stylesheet" href="project.css">
+  <script defer src="project.js"></script>
+</head>
+<body id="top">
+  <header>
+    <nav class="wrap" aria-label="项目导航">
+      <a class="identity" href="#top"><span class="wheel" aria-hidden="true"></span>北京交通大学<span>本科毕业设计</span></a>
+      <div class="links">
+        <a href="#abstract">摘要</a><a href="#method">研究方法</a><a href="#results">实验结果</a><a href="#software">软件展示</a>
+      </div>
+    </nav>
+  </header>
+  <main>
+    <div class="hero wrap">
+      <h1 aria-label="地铁车辆车轮轮径演化规律分析与趋势预测软件设计"><span>地铁车辆车轮轮径演化规律分析</span><wbr><span>与趋势预测软件设计</span></h1>
+      <p class="translation" lang="en">Analysis of Wheel Diameter Evolution in Metro Vehicles and Design of Trend Prediction Software</p>
+      <p class="author"><strong>黄柯景</strong><span>北京交通大学电子信息工程学院</span><span>通信工程</span></p>
+      <div class="actions">
+        <a class="button primary" href="#software"><span class="screen" aria-hidden="true"></span>查看预测软件</a>
+        <a class="button" href="#curve"><span class="play" aria-hidden="true"></span>交互曲线</a>
+        <a class="button" href="#results">实验结果 <span aria-hidden="true">↓</span></a>
+        <a class="button" href="https://github.com/dybdlj/wheel-diameter-project">主页源码<span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+    <figure id="curve" class="wrap teaser">
+      <div class="chart-box">
+        <div class="bar">
+          <h2>轮径随走行里程的变化 <small>合成样例</small></h2>
+          <div class="switch" role="group" aria-label="里程范围">
+            <button id="full" aria-pressed="true">完整曲线</button>
+            <button id="future" aria-pressed="false">放大预测区间</button>
+          </div>
+        </div>
+        <div class="legend">
+          <span class="history"><i class="dot"></i>合成检测点</span>
+          <span class="history"><i class="fit"></i>三阶拟合</span>
+          <span><i class="cnn"></i>CNN-LSTM</span>
+          <span><i class="dsc"></i>DSC-Transformer</span>
+        </div>
+        <div class="plot">
+          <canvas id="chart" tabindex="0" aria-label="轮径变化图。悬停、触摸或按左右键阅读里程与轮径，按 Home 或 End 跳到首尾。"></canvas>
+          <output id="reading" hidden></output>
+        </div>
+        <noscript>启用 JavaScript 可交互读图。样例在 141,500 km 处的两种模型输出分别为 838.735 mm 和 838.805 mm。</noscript>
+      </div>
+      <figcaption>图 1　以 124,000 km 为预测起点，两个模型根据同一组 40 个拟合点预测未来 17,500 km 的轮径。<br>两条预测曲线来自本地模型对合成样表的推理结果。移动指针或按左右键可逐点读数。</figcaption>
+    </figure>
+
+    <section id="abstract" class="tint">
+      <div class="narrow">
+        <h2 class="heading">摘要 <span>Abstract</span></h2>
+        <p>地铁车轮在运行中逐渐磨耗，镟修也会使轮径出现突变。相邻两次检测之间的走行里程不等，直接比较每次检测的轮径变化量，容易把行驶距离的差异误判为磨耗速率的变化。</p>
+        <p>本课题以北京地铁 19 号线的轮对尺寸检测记录为研究对象，按单轮整理数据，识别异常测量值，并将不等间隔的检测记录拟合为等里程序列。在相同的历史窗口上，采用 CNN-LSTM 与 DSC-Transformer 预测轮径随里程的变化。配套软件支持检测数据导入、异常复核、曲线分析、模型选择和预测结果导出。</p>
+        <dl class="stats">
+          <div><dt>列车</dt><dd>25 <small>列</small></dd></div>
+          <div><dt>车厢</dt><dd>200 <small>节</small></dd></div>
+          <div><dt>车轮</dt><dd>1,600 <small>只</small></dd></div>
+          <div><dt>检测记录</dt><dd>122,676 <small>条</small></dd></div>
+        </dl>
+        <p class="note">数据来自北京地铁 19 号线轮对检测系统，统计时间为 2023 年全年。</p>
+      </div>
+    </section>
+
+    <section id="method" class="wrap">
+      <h2 class="heading">研究方法 <span>Methodology</span></h2>
+      <ol class="pipeline">
+        <li><strong>整理检测记录</strong>按单轮对齐里程与轮径</li>
+        <li><strong>复核异常测量</strong>IQR 与 MAD 筛查</li>
+        <li><strong>提取变化趋势</strong>三阶拟合与等里程采样</li>
+        <li><strong>预测未来轮径</strong>40 点输入，35 点输出</li>
+      </ol>
+      <div class="narrow">
+        <h3>从不等间隔检测到等里程序列</h3>
+        <p>软件按累计里程排序，对同里程的多条检测值取中位数。遇到明显偏离的点，可根据检修记录判断是否与镟修或换轮有关，再决定是否保留。样表中 14 条记录经处理后保留 11 个不同里程的检测点。</p>
+        <details>
+          <summary>查看样表的清洗与拟合过程</summary>
+          <ul>
+            <li>在 110,000 km 处，839.87 mm 和 839.93 mm 合并为 839.90 mm。</li>
+            <li>122,000 km 处轮径缺失。114,000 km 处的 901 mm 经 MAD 标为疑似异常，示例按默认策略排除。</li>
+            <li>对保留点作三阶多项式拟合，在 104,500 至 124,000 km 间每隔 500 km 取一点，共 40 点。</li>
+          </ul>
+        </details>
+        <h3>两种模型如何利用相同的历史信息</h3>
+        <div class="models">
+          <article><h4>CNN-LSTM</h4>
+            <p>两层一维卷积提取相邻里程段的局部变化，LSTM 将这些变化按先后顺序编码，再由全连接层输出 35 个预测值。</p>
+            <small>卷积通道 16 → 32　·　LSTM 隐藏单元 100</small>
+          </article>
+          <article><h4>DSC-Transformer</h4>
+            <p>深度可分离卷积与池化压缩序列，位置编码保留顺序信息。自注意力层关联不同里程段的变化，再由 LSTM 和解码器生成预测值。</p>
+            <small>3 层编码器　·　4 个注意力头　·　LSTM 隐藏单元 64</small>
+          </article>
+        </div>
+        <details>
+          <summary>查看网络结构与预测距离的计算依据</summary>
+          <ul>
+            <li>CNN-LSTM　40 个轮径值 → 两层一维卷积 → LSTM → 全连接层 → 35 个预测值。</li>
+            <li>DSC-Transformer　40 个轮径值 → 两层深度可分离卷积 → 最大池化 → 特征补零和位置编码 → Transformer 编码器 → LSTM → 解码器 → 35 个预测值。</li>
+          </ul>
+          <p>模型每隔 500 km 取一个轮径值。40 个历史点跨越 39 个间隔，共 19,500 km。从最后一个历史点向前预测 35 步，覆盖未来 17,500 km。</p>
+        </details>
+      </div>
+    </section>
+
+    <section id="results" class="tint">
+      <div class="narrow">
+        <h2 class="heading">实验结果 <span>Results</span></h2>
+        <h3>历史实验中的模型误差对比</h3>
+        <p>已有实验对 192 节车厢逐一比较了两种模型的平均绝对误差（MAE）。DSC-Transformer 在 <strong>174 节</strong>车厢上的 MAE 更低，CNN-LSTM 在其余 <strong>18 节</strong>车厢上的 MAE 更低。</p>
+        <table>
+          <caption>192 节车厢的预测指标中位数</caption>
+          <thead><tr><th scope="col">模型</th><th scope="col">R² ↑</th><th scope="col">RMSE ↓</th><th scope="col">MAE ↓</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">CNN-LSTM</th><td>0.3548</td><td>0.1953</td><td>0.1680</td></tr>
+            <tr><th scope="row">DSC-Transformer</th><td>0.8907</td><td>0.0446</td><td>0.0366</td></tr>
+          </tbody>
+        </table>
+        <p class="note">↑ 表示数值越大越好，↓ 表示越小越好。RMSE 和 MAE 的单位尚待确认。表中结果来自历史实验，当前软件版本的预测精度仍需独立回测。</p>
+        <details>
+          <summary>样本范围与评价限制</summary>
+          <p>由于一列地铁列车的检测记录不足，模型对比覆盖其余 24 列车的 192 节车厢。各项指标按车厢取中位数，保留负 R² 值。CNN-LSTM 在 82 节车厢上的 R² 小于零，DSC-Transformer 在 21 节车厢上出现这一情况。</p>
+          <p>现有训练脚本先用全体输入窗口拟合标准化参数，再随机划分相互重叠的窗口，训练和测试可能共享历史信息。历史实验所用的模型版本和预测目标仍需核对。评估对未来实测轮径的预测精度，还需按里程截断历史，在训练段内拟合预处理参数，并用后续实测点进行独立回测。</p>
+        </details>
+        <h3>软件能为多少只车轮生成预测？</h3>
+        <p>软件导入的 1,600 只车轮中，1,536 只具备连续 40 个等间隔拟合点，达到模型输入要求。其余 64 只可查看历史曲线，其中 59 只仅有 3 个可用拟合点，5 只仅有 2 个。</p>
+        <div class="coverage" role="img" aria-label="输入窗口完整的车轮占 96%，历史不足占 4%"></div>
+        <div class="counts"><span>96% 满足输入要求</span><span>4% 历史不足</span></div>
+      </div>
+    </section>
+
+    <section id="software" class="wrap">
+      <h2 class="heading">预测软件 <span>Software</span></h2>
+      <div class="showcase">
+        <div>
+          <h3>从单轮检测记录到预测明细</h3>
+          <p>在本机工作台导入检测数据，复核异常点后选择模型。曲线上的每个预测点都对应一条里程与轮径记录，可导出为 CSV 进一步分析。</p>
+          <div class="switch" role="group" aria-label="软件截图">
+            <button aria-pressed="true" data-slide="trend">趋势曲线</button>
+            <button aria-pressed="false" data-slide="records">预测明细</button>
+          </div>
+          <p class="note" id="slideText" aria-live="polite">合成样例经 DSC-Transformer 推理，在 141,500 km 处的预测轮径约为 838.805 mm。</p>
+          <a class="button primary" href="#curve">返回交互曲线 <span aria-hidden="true">↑</span></a>
+          <p class="note">截图和交互曲线均使用合成样例。数据导入和模型推理在本机软件中完成。</p>
+        </div>
+        <button class="preview" aria-label="放大软件截图" aria-haspopup="dialog">
+          <img id="preview" src="project-preview.png" alt="合成样例的 DSC-Transformer 轮径预测曲线" loading="lazy">
+          <span>点击放大 ↗</span>
+        </button>
+      </div>
+      <dialog aria-label="软件截图大图"><form method="dialog"><button>关闭 ×</button></form><img alt="" id="zoom"></dialog>
+    </section>
+
+    <section class="narrow references" aria-labelledby="refs">
+      <h2 class="heading" id="refs">相关研究 <span>Related Work</span></h2>
+      <ol>
+        <li><a href="https://doi.org/10.1371/journal.pone.0226751">Prediction of train wheel diameter based on Gaussian process regression optimized using a fast simulated annealing algorithm</a><small>高斯过程回归与轮径预测 · PLOS ONE, 2019</small></li>
+        <li><a href="https://doi.org/10.3390/app132111935">Prediction of Key Parameters of Wheelset Based on LSTM Neural Network</a><small>LSTM 与轮对参数预测 · Applied Sciences, 2023</small></li>
+        <li><a href="https://doi.org/10.1109/TIM.2024.3470949">PR-Transformer: Long-Term Prediction of Train Wheel Diameters Using Progressive Refinement Transformer</a><small>基于 Transformer 的长期轮径预测 · IEEE Transactions on Instrumentation and Measurement, 2024</small></li>
+      </ol>
+    </section>
+  </main>
+  <footer class="tint">
+    <div class="wrap">
+      <div><a href="https://github.com/dybdlj/wheel-diameter-project#readme">主页说明</a><a href="#top">返回顶部 ↑</a></div>
+      <p>本页基于 <a href="https://eliahuhorwitz.github.io/Academic-project-page-template/">Academic Project Page Template</a> 与 <a href="https://nerfies.github.io/">Nerfies</a> 改编，页面模板沿用 <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a> 许可。</p>
+    </div>
+  </footer>
+</body>
+</html>
